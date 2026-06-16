@@ -1,0 +1,1753 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tactical Firefight: 雙人戰術仿真槍戰</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400;1,700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Rajdhani', sans-serif;
+            background-color: #0c0d12;
+            overflow: hidden;
+            user-select: none;
+        }
+        .mono {
+            font-family: 'Courier Prime', monospace;
+        }
+        /* Tactical CRT and Gritty Scanlines */
+        .tactical-screen {
+            position: relative;
+            overflow: hidden;
+        }
+        .tactical-screen::before {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.15) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
+            z-index: 10;
+            background-size: 100% 4px, 6px 100%;
+            pointer-events: none;
+        }
+        /* Gritty Concrete Grid Texture */
+        .concrete-grid {
+            background-color: #12141c;
+            background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+                              linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+                              linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+            background-size: 20px 20px, 100px 100px, 100px 100px;
+        }
+        .military-btn {
+            background: linear-gradient(135deg, #2b3a2a 0%, #151d14 100%);
+            border: 2px solid #4a6348;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1);
+            transition: all 0.2s ease;
+        }
+        .military-btn:hover {
+            background: linear-gradient(135deg, #374b35 0%, #1c271a 100%);
+            border-color: #61825e;
+            transform: translateY(-1px);
+            box-shadow: 0 6px 12px rgba(0,0,0,0.6), 0 0 10px rgba(97, 130, 94, 0.3);
+        }
+        .military-btn:active {
+            transform: translateY(1px);
+        }
+        .hud-border-p1 {
+            border-color: #3b82f6;
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.2);
+        }
+        .hud-border-p2 {
+            border-color: #ef4444;
+            box-shadow: 0 0 10px rgba(239, 68, 68, 0.2);
+        }
+    </style>
+</head>
+<body class="w-screen h-screen flex justify-center items-center tactical-screen relative select-none">
+
+    <script>
+        // High fidelity procedural Military Audio Engine using Web Audio API
+        const AudioEngine = {
+            ctx: null,
+            muted: false,
+
+            init() {
+                try {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                } catch (e) {
+                    console.warn("Web Audio API not supported", e);
+                }
+            },
+
+            toggleMute() {
+                this.muted = !this.muted;
+                const icon = document.getElementById('mute-icon');
+                if (icon) {
+                    icon.className = this.muted ? "fa-solid fa-volume-xmark text-red-500" : "fa-solid fa-volume-high text-emerald-500";
+                }
+                return this.muted;
+            },
+
+            // Synthesize realistic firearm sound profile
+            playShoot(type) {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                
+                // Gunshot powder explosion via white noise
+                const bufferSize = this.ctx.sampleRate * 0.5;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+                
+                const noiseFilter = this.ctx.createBiquadFilter();
+                noiseFilter.type = 'bandpass';
+                
+                const noiseGain = this.ctx.createGain();
+                
+                // Metal body mechanical snap oscillator
+                const osc = this.ctx.createOscillator();
+                const oscGain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                
+                if (type === 'sniper') {
+                    // Heavy boom + long tail eco
+                    noiseFilter.frequency.setValueAtTime(400, now);
+                    noiseFilter.frequency.exponentialRampToValueAtTime(80, now + 0.4);
+                    
+                    noiseGain.gain.setValueAtTime(0.8, now);
+                    noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                    
+                    osc.frequency.setValueAtTime(100, now);
+                    osc.frequency.linearRampToValueAtTime(30, now + 0.2);
+                    oscGain.gain.setValueAtTime(0.6, now);
+                    oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+                } else if (type === 'shotgun') {
+                    // Broad bass crackle
+                    noiseFilter.frequency.setValueAtTime(200, now);
+                    noiseFilter.frequency.exponentialRampToValueAtTime(60, now + 0.35);
+                    
+                    noiseGain.gain.setValueAtTime(0.9, now);
+                    noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+                    
+                    osc.frequency.setValueAtTime(80, now);
+                    oscGain.gain.setValueAtTime(0.4, now);
+                    oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                } else if (type === 'specops') {
+                    // Sharp quiet snap (suppressed)
+                    noiseFilter.type = 'highpass';
+                    noiseFilter.frequency.setValueAtTime(1200, now);
+                    noiseFilter.frequency.exponentialRampToValueAtTime(600, now + 0.1);
+                    
+                    noiseGain.gain.setValueAtTime(0.25, now);
+                    noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+                    
+                    osc.frequency.setValueAtTime(300, now);
+                    oscGain.gain.setValueAtTime(0.1, now);
+                    oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.05);
+                } else {
+                    // Standard Assault Rifle: Loud cracking snap
+                    noiseFilter.frequency.setValueAtTime(800, now);
+                    noiseFilter.frequency.exponentialRampToValueAtTime(100, now + 0.2);
+                    
+                    noiseGain.gain.setValueAtTime(0.6, now);
+                    noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                    
+                    osc.frequency.setValueAtTime(180, now);
+                    osc.frequency.exponentialRampToValueAtTime(50, now + 0.15);
+                    oscGain.gain.setValueAtTime(0.3, now);
+                    oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                }
+
+                noise.connect(noiseFilter);
+                noiseFilter.connect(noiseGain);
+                noiseGain.connect(this.ctx.destination);
+                
+                osc.connect(oscGain);
+                oscGain.connect(this.ctx.destination);
+                
+                noise.start(now);
+                osc.start(now);
+                
+                noise.stop(now + 0.6);
+                osc.stop(now + 0.6);
+            },
+
+            playReload() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                
+                // Mechanical magazine drop-insert clicks
+                const playClick = (time, freq, vol, dur) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, time);
+                    gain.gain.setValueAtTime(vol, time);
+                    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(time);
+                    osc.stop(time + dur);
+                };
+
+                playClick(now, 2000, 0.15, 0.05); // Unload click
+                playClick(now + 0.25, 1200, 0.1, 0.08); // Inert click
+                playClick(now + 0.6, 2500, 0.2, 0.06); // Bolt slide click
+            },
+
+            playThrow() {
+                if (this.muted || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.frequency.setValueAtTime(400, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(800, this.ctx.currentTime + 0.15);
+                gain.gain.setValueAtTime(0.05, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.15);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.15);
+            },
+
+            playExplosion() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                
+                const bufferSize = this.ctx.sampleRate * 1.5;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(300, now);
+                filter.frequency.exponentialRampToValueAtTime(20, now + 0.8);
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(1.0, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start(now);
+                noise.stop(now + 1.5);
+            },
+
+            playHurt() {
+                if (this.muted || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(100, this.ctx.currentTime);
+                osc.frequency.linearRampToValueAtTime(50, this.ctx.currentTime + 0.12);
+                gain.gain.setValueAtTime(0.2, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.12);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.12);
+            },
+
+            playEmptyClick() {
+                if (this.muted || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(3000, this.ctx.currentTime);
+                gain.gain.setValueAtTime(0.15, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.05);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.05);
+            },
+
+            playArmorPing() {
+                if (this.muted || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(4500, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(2000, this.ctx.currentTime + 0.08);
+                gain.gain.setValueAtTime(0.2, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.08);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.08);
+            }
+        };
+    </script>
+
+    <!-- Main Game HUD & Combat Framework -->
+    <div class="relative w-full max-w-6xl h-screen max-h-[850px] flex flex-col justify-between items-center p-4 z-20">
+
+        <!-- Top Military Tactical HUD -->
+        <header class="w-full flex justify-between items-center bg-[#0e1116]/95 border-b border-[#2b3540] p-3 rounded-lg backdrop-blur-md">
+            <!-- Player 1 HP Panel -->
+            <div class="flex items-center space-x-4">
+                <div class="flex flex-col">
+                    <span class="text-xs text-blue-400 font-bold tracking-wider uppercase mono">P1特部 (BLUE TEAM)</span>
+                    <div class="flex items-center space-x-2 mt-1">
+                        <div class="w-36 bg-gray-900 h-3.5 rounded overflow-hidden border border-blue-500/30 p-[1px]">
+                            <div id="p1-hp-bar" class="bg-blue-600 h-full w-full rounded transition-all duration-100"></div>
+                        </div>
+                        <span id="p1-hp-text" class="text-xs text-blue-400 font-bold min-w-[24px] mono">100</span>
+                    </div>
+                    <!-- Body Armor Bar -->
+                    <div class="flex items-center space-x-2 mt-1">
+                        <div class="w-36 bg-gray-900 h-1.5 rounded overflow-hidden border border-sky-400/20">
+                            <div id="p1-armor-bar" class="bg-sky-400 h-full w-full rounded transition-all duration-100"></div>
+                        </div>
+                        <span id="p1-armor-text" class="text-[9px] text-sky-400 font-semibold min-w-[15px] mono">50</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Global Score -->
+            <div class="text-center flex flex-col items-center">
+                <div class="flex items-center space-x-4">
+                    <span id="p1-wins" class="text-3xl font-bold text-blue-400 mono">0</span>
+                    <span class="text-slate-500 text-xs tracking-widest uppercase mono">Combat Score</span>
+                    <span id="p2-wins" class="text-3xl font-bold text-red-500 mono">0</span>
+                </div>
+                <div id="round-indicator" class="text-[10px] text-emerald-400 font-bold tracking-[0.2em] mt-0.5 uppercase mono">ROUND 1 (First to 3)</div>
+            </div>
+
+            <!-- Player 2 HP Panel -->
+            <div class="flex items-center space-x-4 text-right">
+                <div class="flex flex-col items-end">
+                    <span class="text-xs text-red-500 font-bold tracking-wider uppercase mono">(RED TEAM) P2叛軍</span>
+                    <div class="flex items-center space-x-2 mt-1">
+                        <span id="p2-hp-text" class="text-xs text-red-500 font-bold min-w-[24px] mono">100</span>
+                        <div class="w-36 bg-gray-900 h-3.5 rounded overflow-hidden border border-red-500/30 p-[1px]">
+                            <div id="p2-hp-bar" class="bg-red-600 h-full w-full rounded transition-all duration-100"></div>
+                        </div>
+                    </div>
+                    <!-- Body Armor Bar -->
+                    <div class="flex items-center space-x-2 mt-1">
+                        <span id="p2-armor-text" class="text-[9px] text-orange-400 font-semibold min-w-[15px] mono">50</span>
+                        <div class="w-36 bg-gray-900 h-1.5 rounded overflow-hidden border border-orange-400/20">
+                            <div id="p2-armor-bar" class="bg-orange-400 h-full w-full rounded transition-all duration-100"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Center Combat Arena Box -->
+        <main class="relative flex-1 w-full my-4 flex justify-center items-center bg-[#07090c] rounded-xl border border-[#2b3540] overflow-hidden shadow-2xl">
+            <!-- Game Canvas -->
+            <canvas id="gameCanvas" class="w-full h-full block cursor-crosshair"></canvas>
+
+            <!-- Hardcore Menu / Loadout Selection Overlay -->
+            <div id="start-menu" class="absolute inset-0 bg-[#07090cb5] backdrop-blur-md z-50 flex flex-col justify-center items-center p-6 transition-all duration-500 concrete-grid">
+                <div class="max-w-4xl w-full flex flex-col items-center">
+                    <div class="text-center mb-6">
+                        <div class="text-xs font-bold text-emerald-400 tracking-[0.4em] mb-1 mono uppercase">[ MILITARY TACTICAL SIMULATOR ]</div>
+                        <h1 class="text-4xl md:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-slate-200 via-zinc-400 to-emerald-500 tracking-wide uppercase mb-2">
+                            戰術仿真對決
+                        </h1>
+                        <p class="text-slate-400 max-w-lg mx-auto text-xs mono">
+                            戰術翻滾、彈道偏向、真實上彈。精確的後座力及物理拋殼模擬，請謹慎分配彈藥！
+                        </p>
+                    </div>
+
+                    <!-- Loadout的选择 -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-4xl mb-6">
+                        <!-- Player 1 Loadout Select -->
+                        <div class="bg-[#0e1216]/95 rounded-lg p-4 border hud-border-p1">
+                            <h3 class="text-blue-400 text-sm font-bold border-b border-blue-500/20 pb-2 flex justify-between items-center">
+                                <span><i class="fa-solid fa-crosshairs"></i> P1 特種突擊兵 (藍軍)</span>
+                                <span class="text-[10px] bg-blue-950/80 px-2 py-0.5 rounded text-blue-300 mono">CT LOADOUT</span>
+                            </h3>
+                            <div class="mt-3 flex flex-col gap-2">
+                                <label class="text-xs text-slate-400 uppercase tracking-wider font-semibold">選擇主武器級別</label>
+                                <select id="p1-class-select" class="bg-[#141b24] text-blue-300 border border-blue-500/40 px-3 py-1.5 rounded text-sm outline-none font-bold cursor-pointer">
+                                    <option value="assault" selected>Assault (M4A1 - 性能均衡 30彈匣)</option>
+                                    <option value="sniper">Sniper (AWP - 致命威力、栓動裝彈 5彈匣)</option>
+                                    <option value="specops">Spec-Ops (MP5 - 靜音高射速 25彈匣)</option>
+                                    <option value="breacher">Breacher (M870 - 散彈壓制 6彈匣)</option>
+                                </select>
+                            </div>
+                            <div class="mt-4 grid grid-cols-2 gap-2 text-[11px] text-slate-400 font-semibold border-t border-slate-800 pt-3">
+                                <div class="flex items-center gap-1"><kbd class="px-1.5 py-0.5 bg-slate-800 text-slate-200 rounded">W</kbd><kbd class="px-1.5 py-0.5 bg-slate-800 text-slate-200 rounded">S</kbd><kbd class="px-1.5 py-0.5 bg-slate-800 text-slate-200 rounded">A</kbd><kbd class="px-1.5 py-0.5 bg-slate-800 text-slate-200 rounded">D</kbd><span>移動</span></div>
+                                <div class="flex items-center gap-1"><kbd class="px-1.5 py-0.5 bg-blue-900 text-blue-100 rounded">F</kbd><span>扣下扳機</span></div>
+                                <div class="flex items-center gap-1"><kbd class="px-1.5 py-0.5 bg-slate-800 text-slate-200 rounded">R</kbd><span>換彈(Reload)</span></div>
+                                <div class="flex items-center gap-1"><kbd class="px-1.5 py-0.5 bg-slate-800 text-slate-200 rounded">G</kbd><span>戰術滾翻翻滾</span></div>
+                                <div class="flex items-center gap-1 col-span-2 text-emerald-400"><kbd class="px-1.5 py-0.5 bg-emerald-950 text-emerald-200 rounded">Q</kbd><span>拋投爆破手榴彈</span></div>
+                            </div>
+                        </div>
+
+                        <!-- Player 2 Loadout Select -->
+                        <div class="bg-[#0e1216]/95 rounded-lg p-4 border hud-border-p2">
+                            <h3 class="text-red-500 text-sm font-bold border-b border-red-500/20 pb-2 flex justify-between items-center">
+                                <span><i class="fa-solid fa-fire"></i> P2 游擊陣線 (紅軍)</span>
+                                <span class="text-[10px] bg-red-950/80 px-2 py-0.5 rounded text-red-300 mono">T LOADOUT</span>
+                            </h3>
+                            <div class="mt-3 flex flex-col gap-2">
+                                <label class="text-xs text-slate-400 uppercase tracking-wider font-semibold">選擇主武器級別</label>
+                                <select id="p2-class-select" class="bg-[#141b24] text-red-300 border border-red-500/40 px-3 py-1.5 rounded text-sm outline-none font-bold cursor-pointer">
+                                    <option value="assault">Assault (AK-47 - 殺傷力大 30彈匣)</option>
+                                    <option value="sniper" selected>Sniper (AWP - 致命威力、栓動裝彈 5彈匣)</option>
+                                    <option value="specops">Spec-Ops (MP5 - 靜音高射速 25彈匣)</option>
+                                    <option value="breacher">Breacher (M870 - 散彈壓制 6彈匣)</option>
+                                </select>
+                            </div>
+                            <div class="mt-4 grid grid-cols-2 gap-2 text-[11px] text-slate-400 font-semibold border-t border-slate-800 pt-3">
+                                <div class="flex items-center gap-1"><kbd class="px-1 bg-slate-800 text-slate-200 rounded">↑</kbd><kbd class="px-1 bg-slate-800 text-slate-200 rounded">↓</kbd><kbd class="px-1 bg-slate-800 text-slate-200 rounded">←</kbd><kbd class="px-1 bg-slate-800 text-slate-200 rounded">→</kbd><span>移動</span></div>
+                                <div class="flex items-center gap-1"><kbd class="px-1.5 py-0.5 bg-red-900 text-red-100 rounded">K</kbd><span>扣下扳機</span></div>
+                                <div class="flex items-center gap-1"><kbd class="px-1.5 py-0.5 bg-slate-800 text-slate-200 rounded">I</kbd><span>換彈(Reload)</span></div>
+                                <div class="flex items-center gap-1"><kbd class="px-1.5 py-0.5 bg-slate-800 text-slate-200 rounded">L</kbd><span>戰術滾翻翻滾</span></div>
+                                <div class="flex items-center gap-1 col-span-2 text-amber-500"><kbd class="px-1.5 py-0.5 bg-amber-950 text-amber-200 rounded">O</kbd><span>拋投爆破手榴彈</span></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Config selection & Start button -->
+                    <div class="flex flex-wrap gap-4 items-center justify-center">
+                        <div class="flex flex-col gap-1">
+                            <label class="text-[10px] text-slate-400 font-bold uppercase tracking-wider mono">戰區障礙物掩體</label>
+                            <select id="map-style-select" class="bg-[#0f121a] text-emerald-400 border border-emerald-500/40 px-3 py-1.5 rounded font-bold text-xs outline-none focus:border-emerald-400 cursor-pointer">
+                                <option value="balanced" selected>對稱兵工廠基地</option>
+                                <option value="minimal">開闊演習沙場 (少量掩體)</option>
+                                <option value="cqb">CQB近身遭遇戰 (大量掩體)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <button id="start-btn" class="mt-6 px-10 py-3.5 military-btn text-emerald-300 font-black tracking-[0.2em] rounded text-lg uppercase">
+                        <i class="fa-solid fa-circle-play mr-2"></i> 啟動演習戰役
+                    </button>
+                </div>
+            </div>
+
+            <!-- Match Over Overlay -->
+            <div id="game-over-screen" class="absolute inset-0 bg-black/95 z-40 hidden flex-col justify-center items-center p-6 concrete-grid transition-all duration-300">
+                <div class="max-w-md w-full bg-[#0d0f14]/90 border border-slate-700 p-8 rounded text-center shadow-2xl relative">
+                    <h2 class="text-xs text-yellow-500 font-bold tracking-[0.3em] uppercase mono mb-2">[ AFTER-ACTION RECONSTRUCTION ]</h2>
+                    <h1 id="winner-text" class="text-3xl font-extrabold mb-6 uppercase tracking-wider text-slate-200">BLUE TEAM WINS</h1>
+                    
+                    <!-- Stats breakdown -->
+                    <div class="bg-slate-950/80 rounded p-4 border border-slate-800 text-xs text-left mb-6 space-y-3 font-semibold text-slate-400 mono">
+                        <div class="flex justify-between items-center border-b border-slate-800 pb-1.5">
+                            <span>作戰對決回合數:</span>
+                            <span id="stat-total-rounds" class="text-white">0</span>
+                        </div>
+                        <div class="flex justify-between items-center border-b border-slate-800 pb-1.5">
+                            <span class="text-blue-400">P1 傷害總和:</span>
+                            <span id="stat-p1-dmg" class="text-blue-400">0</span>
+                        </div>
+                        <div class="flex justify-between items-center border-b border-slate-800 pb-1.5">
+                            <span class="text-red-400">P2 傷害總和:</span>
+                            <span id="stat-p2-dmg" class="text-red-400">0</span>
+                        </div>
+                        <div class="flex justify-between items-center border-b border-slate-800 pb-1.5">
+                            <span class="text-emerald-400">投擲爆裂物次數:</span>
+                            <span id="stat-grenades-thrown" class="text-emerald-400">0</span>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col space-y-3">
+                        <button id="rematch-btn" class="w-full py-3 military-btn text-emerald-300 font-bold tracking-widest rounded uppercase">
+                            重新部署對決
+                        </button>
+                        <button id="back-to-menu-btn" class="w-full py-2 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-700 font-bold rounded text-xs transition duration-200">
+                            返回大廳設定
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Pause Screen -->
+            <div id="pause-screen" class="absolute inset-0 bg-black/80 z-30 hidden flex-col justify-center items-center">
+                <div class="bg-[#0b0c10] border border-slate-700 p-8 rounded text-center max-w-sm w-full mx-4 shadow-2xl">
+                    <h2 class="text-2xl font-black text-slate-200 tracking-widest uppercase mb-4">系統演習暫停</h2>
+                    <p class="text-slate-400 text-xs mb-6 mono">按 [ ESC ] 鍵繼續交火</p>
+                    <div class="flex flex-col gap-3">
+                        <button id="resume-btn" class="w-full py-3 military-btn text-emerald-300 font-black rounded tracking-wider uppercase">
+                            回到戰場
+                        </button>
+                        <button id="pause-exit-btn" class="w-full py-2 bg-red-950/40 hover:bg-red-950/70 border border-red-900/40 text-red-400 hover:text-red-300 font-bold rounded text-xs tracking-wider transition">
+                            撤退終止遊戲
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Bottom Panel Ammo & Status Controls -->
+        <footer class="w-full flex flex-col md:flex-row gap-3 justify-between items-center bg-[#0d0f14]/90 p-3 rounded-lg border-t border-[#2b3540] backdrop-blur-md">
+            <!-- Left: Weapons Status P1 -->
+            <div class="flex items-center space-x-3 text-xs">
+                <div class="bg-blue-950/20 border border-blue-500/30 rounded p-2 flex items-center gap-2">
+                    <div class="w-6 h-6 rounded bg-blue-950/50 flex items-center justify-center text-blue-400 font-bold border border-blue-500/30">
+                        <i class="fa-solid fa-shield-halved"></i>
+                    </div>
+                    <div>
+                        <div class="text-[9px] text-slate-400 font-bold uppercase mono">P1 戰裝兵種</div>
+                        <div id="p1-weapon-name" class="font-bold text-blue-400 uppercase tracking-wide">ASSAULT RIFLE</div>
+                    </div>
+                </div>
+                <div class="flex flex-col justify-center">
+                    <span class="text-[9px] text-slate-400 font-bold uppercase mono">彈匣 / 手榴彈</span>
+                    <span id="p1-ammo-text" class="text-blue-400 font-bold text-base mono">30 / 3</span>
+                </div>
+            </div>
+
+            <!-- Middle: Sound & Version Info -->
+            <div class="flex items-center space-x-6 text-xs text-slate-400">
+                <button id="sound-toggle" class="px-3 py-1.5 bg-[#141b24] hover:bg-[#1f2937] border border-slate-700 rounded text-emerald-400 transition flex items-center gap-2 font-bold cursor-pointer">
+                    <i id="mute-icon" class="fa-solid fa-volume-high text-emerald-500"></i>
+                    <span class="mono">音頻傳輸系統</span>
+                </button>
+                <div class="text-center mono text-[10px]">
+                    <span class="text-emerald-500 font-bold">SIMULATOR V2.0</span>
+                    <span class="hidden md:inline mx-2 text-slate-700">|</span>
+                    <span class="hidden md:inline">按 <kbd class="px-1.5 py-0.5 bg-slate-800 rounded">ESC</kbd> 暫停</span>
+                </div>
+            </div>
+
+            <!-- Right: Weapons Status P2 -->
+            <div class="flex items-center space-x-3 text-xs md:flex-row-reverse md:space-x-reverse">
+                <div class="bg-red-950/20 border border-red-500/30 rounded p-2 flex items-center gap-2">
+                    <div class="w-6 h-6 rounded bg-red-950/50 flex items-center justify-center text-red-400 font-bold border border-red-500/30">
+                        <i class="fa-solid fa-shield-halved"></i>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-[9px] text-slate-400 font-bold uppercase mono">P2 戰裝兵種</div>
+                        <div id="p2-weapon-name" class="font-bold text-red-400 uppercase tracking-wide">SNIPER RIFLE</div>
+                    </div>
+                </div>
+                <div class="flex flex-col text-right justify-center">
+                    <span class="text-[9px] text-slate-400 font-bold uppercase mono">彈匣 / 手榴彈</span>
+                    <span id="p2-ammo-text" class="text-red-400 font-bold text-base mono">5 / 3</span>
+                </div>
+            </div>
+        </footer>
+    </div>
+
+    <script>
+        // DOM Elements
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startMenu = document.getElementById('start-menu');
+        const startBtn = document.getElementById('start-btn');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const rematchBtn = document.getElementById('rematch-btn');
+        const backToMenuBtn = document.getElementById('back-to-menu-btn');
+        const pauseScreen = document.getElementById('pause-screen');
+        const resumeBtn = document.getElementById('resume-btn');
+        const pauseExitBtn = document.getElementById('pause-exit-btn');
+        const soundToggle = document.getElementById('sound-toggle');
+
+        // HUD Elements
+        const p1WinsEl = document.getElementById('p1-wins');
+        const p2WinsEl = document.getElementById('p2-wins');
+        const roundIndicatorEl = document.getElementById('round-indicator');
+        const p1HpBar = document.getElementById('p1-hp-bar');
+        const p1HpText = document.getElementById('p1-hp-text');
+        const p1ArmorBar = document.getElementById('p1-armor-bar');
+        const p1ArmorText = document.getElementById('p1-armor-text');
+        const p2HpBar = document.getElementById('p2-hp-bar');
+        const p2HpText = document.getElementById('p2-hp-text');
+        const p2ArmorBar = document.getElementById('p2-armor-bar');
+        const p2ArmorText = document.getElementById('p2-armor-text');
+
+        // Footer elements
+        const p1WeaponName = document.getElementById('p1-weapon-name');
+        const p1AmmoText = document.getElementById('p1-ammo-text');
+        const p2WeaponName = document.getElementById('p2-weapon-name');
+        const p2AmmoText = document.getElementById('p2-ammo-text');
+
+        // Inputs & Game Core Variables
+        const keys = {};
+        let gameActive = false;
+        let gamePaused = false;
+        let winLimit = 3;
+        let mapStyle = 'balanced';
+
+        let score = { p1: 0, p2: 0 };
+        let currentRound = 1;
+        let screenShake = 0;
+
+        let matchStats = {
+            totalRounds: 1,
+            p1Damage: 0,
+            p2Damage: 0,
+            grenadesThrown: 0
+        };
+
+        // Realistic Weapon Loadout Specifications
+        const WEAPON_CLASSES = {
+            assault: {
+                name: "ASSAULT RIFLE (步槍)",
+                maxAmmo: 30,
+                damage: 22,
+                recoilIncrease: 0.05,  // Recoil build-up per shot
+                recoilRecovery: 0.015,
+                cooldown: 8,           // Fire interval in frames
+                reloadDuration: 100,    // 1.66s
+                bulletSpeed: 16,
+                spreadBase: 0.02,      // Minimum accuracy spread
+                spreadMovementPenalty: 0.1,
+                casingColor: "#cc9933"
+            },
+            sniper: {
+                name: "SNIPER RIFLE (狙擊步槍)",
+                maxAmmo: 5,
+                damage: 90,
+                recoilIncrease: 0.4,
+                recoilRecovery: 0.01,
+                cooldown: 70,          // Slow cycle speed (bolt action)
+                reloadDuration: 150,    // 2.5s
+                bulletSpeed: 24,
+                spreadBase: 0.002,     // Laser accurate when stationary
+                spreadMovementPenalty: 0.35, // Completely inaccurate on the run
+                casingColor: "#d4af37"
+            },
+            specops: {
+                name: "SPEC-OPS (衝鋒槍)",
+                maxAmmo: 25,
+                damage: 15,
+                recoilIncrease: 0.022,
+                recoilRecovery: 0.025,
+                cooldown: 5,           // Very fast spray
+                reloadDuration: 70,     // Fast reload 1.1s
+                bulletSpeed: 14,
+                spreadBase: 0.035,
+                spreadMovementPenalty: 0.05, // Retains good running accuracy
+                casingColor: "#bb8822"
+            },
+            breacher: {
+                name: "BREACHER (散彈槍)",
+                maxAmmo: 6,
+                damage: 13,            // per pellet (8 pellets total)
+                recoilIncrease: 0.3,
+                recoilRecovery: 0.015,
+                cooldown: 45,
+                reloadDuration: 130,
+                bulletSpeed: 12,
+                spreadBase: 0.16,      // Wide cone
+                spreadMovementPenalty: 0.08,
+                casingColor: "#cc0000" // Red plastic shot shell
+            }
+        };
+
+        // Dynamic entities collections
+        let players = [];
+        let bullets = [];
+        let particles = [];
+        let groundDetails = []; // Persistent entities on floor (blood, bullet scars, spent casings)
+        let grenades = [];
+        let obstacles = [];
+
+        // 1P/2P Dedicated Keyboard Layout Controls Schema
+        const P1_CONTROLS = {
+            up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD',
+            shoot: 'KeyF', reload: 'KeyR', roll: 'KeyG', grenade: 'KeyQ'
+        };
+
+        const P2_CONTROLS = {
+            up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight',
+            shoot: 'KeyK', reload: 'KeyI', roll: 'KeyL', grenade: 'KeyO'
+        };
+
+        // Class blueprints
+        class GroundBlood {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = Math.random() * 8 + 3;
+                this.opacity = Math.random() * 0.4 + 0.5;
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.opacity;
+                ctx.fillStyle = "#8a0303";
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        class SpentCasing {
+            constructor(x, y, angle, color) {
+                this.x = x;
+                this.y = y;
+                this.angle = angle + (Math.random() - 0.5) * 0.5;
+                this.rot = Math.random() * Math.PI * 2;
+                this.rotSpeed = (Math.random() - 0.5) * 0.3;
+                this.speed = Math.random() * 3 + 2;
+                this.vx = Math.cos(angle - Math.PI/2 - (Math.random() * 0.4)) * this.speed;
+                this.vy = Math.sin(angle - Math.PI/2 - (Math.random() * 0.4)) * this.speed;
+                this.color = color;
+                this.opacity = 1;
+                this.bounce = 2; // can bounce twice
+            }
+            update() {
+                if (this.bounce > 0) {
+                    this.x += this.vx;
+                    this.y += this.vy;
+                    this.vx *= 0.85;
+                    this.vy *= 0.85;
+                    this.rot += this.rotSpeed;
+                    
+                    // Boundary bouncing simulation
+                    if (this.x < 5 || this.x > canvas.width - 5 || this.y < 5 || this.y > canvas.height - 5) {
+                        this.vx *= -0.5;
+                        this.vy *= -0.5;
+                        this.bounce--;
+                    }
+                    if (Math.abs(this.vx) < 0.1 && Math.abs(this.vy) < 0.1) {
+                        this.bounce = 0;
+                    }
+                }
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.opacity;
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rot);
+                ctx.fillStyle = this.color;
+                // Spent small rectangular bullet shell
+                ctx.fillRect(-1.5, -3, 3, 6);
+                ctx.restore();
+            }
+        }
+
+        class Player {
+            constructor(id, x, y, color, classType, controls) {
+                this.id = id;
+                this.x = x;
+                this.y = y;
+                this.radius = 16;
+                this.color = color;
+                this.classType = classType;
+                this.controls = controls;
+
+                // Physics movement
+                this.vx = 0;
+                this.vy = 0;
+                this.speed = 3.6;
+                this.friction = 0.85;
+                this.angle = id === 1 ? 0 : Math.PI;
+
+                // Tactical Combat Health Specs
+                this.maxHp = 100;
+                this.hp = 100;
+                this.maxArmor = 50;
+                this.armor = 50;
+
+                // Real-time Gun mechanics
+                this.weapon = WEAPON_CLASSES[classType];
+                this.ammo = this.weapon.maxAmmo;
+                this.grenadesCount = 3;
+                this.shootCooldown = 0;
+                this.recoil = 0;      // Current dynamic spread adder
+                
+                // Reload states
+                this.reloadTimer = 0; // if > 0, reloading
+
+                // Tactical roll/dash maneuver
+                this.rollCooldown = 0;
+                this.rollActive = 0;  // Frames left in roll state
+                this.rollSpeed = 8.5;
+                this.rollDx = 0;
+                this.rollDy = 0;
+            }
+
+            reset(x, y, classType) {
+                this.x = x;
+                this.y = y;
+                this.vx = 0;
+                this.vy = 0;
+                this.angle = this.id === 1 ? 0 : Math.PI;
+                this.hp = this.maxHp;
+                this.armor = this.maxArmor;
+                this.classType = classType;
+                this.weapon = WEAPON_CLASSES[classType];
+                this.ammo = this.weapon.maxAmmo;
+                this.grenadesCount = 3;
+                this.shootCooldown = 0;
+                this.recoil = 0;
+                this.reloadTimer = 0;
+                this.rollCooldown = 0;
+                this.rollActive = 0;
+            }
+
+            update() {
+                // Decay Recoil over time
+                if (this.recoil > 0) {
+                    this.recoil -= this.weapon.recoilRecovery;
+                    if (this.recoil < 0) this.recoil = 0;
+                }
+
+                if (this.shootCooldown > 0) this.shootCooldown--;
+                if (this.rollCooldown > 0) this.rollCooldown--;
+
+                // Handle Reload completion countdown
+                if (this.reloadTimer > 0) {
+                    this.reloadTimer--;
+                    if (this.reloadTimer === 0) {
+                        this.ammo = this.weapon.maxAmmo;
+                        updateWeaponHUD();
+                    }
+                }
+
+                // Roll mechanical sequence
+                if (this.rollActive > 0) {
+                    this.rollActive--;
+                    this.x += this.rollDx;
+                    this.y += this.rollDy;
+
+                    // Drop dust trails during combat roll
+                    if (Math.random() < 0.4) {
+                        particles.push(new Particle(this.x, this.y, '#555555', Math.random()*3+1, -this.rollDx*0.1, -this.rollDy*0.1, 0.9));
+                    }
+                } else {
+                    // Normal tactical movement
+                    let dx = 0;
+                    let dy = 0;
+
+                    if (keys[this.controls.up]) dy -= 1;
+                    if (keys[this.controls.down]) dy += 1;
+                    if (keys[this.controls.left]) dx -= 1;
+                    if (keys[this.controls.right]) dx += 1;
+
+                    // Slower walk speed if reloading or aiming down hard
+                    let actualSpeed = this.speed;
+                    if (this.reloadTimer > 0) {
+                        actualSpeed *= 0.5; // slow down during magazine reloads
+                    }
+
+                    if (dx !== 0 || dy !== 0) {
+                        const len = Math.sqrt(dx * dx + dy * dy);
+                        dx /= len;
+                        dy /= len;
+
+                        this.vx += dx * actualSpeed * 0.18;
+                        this.vy += dy * actualSpeed * 0.18;
+
+                        this.angle = Math.atan2(dy, dx);
+                    }
+
+                    this.vx *= this.friction;
+                    this.vy *= this.friction;
+
+                    this.x += this.vx;
+                    this.y += this.vy;
+                }
+
+                // Arena containment checking
+                if (this.x < this.radius) { this.x = this.radius; this.vx = 0; }
+                if (this.x > canvas.width - this.radius) { this.x = canvas.width - this.radius; this.vx = 0; }
+                if (this.y < this.radius) { this.y = this.radius; this.vy = 0; }
+                if (this.y > canvas.height - this.radius) { this.y = canvas.height - this.radius; this.vy = 0; }
+
+                // Trigger combat actions
+                if (keys[this.controls.shoot] && this.shootCooldown === 0 && this.rollActive === 0) {
+                    this.shoot();
+                }
+
+                if (keys[this.controls.reload] && this.reloadTimer === 0 && this.ammo < this.weapon.maxAmmo && this.rollActive === 0) {
+                    this.startReload();
+                }
+
+                if (keys[this.controls.roll] && this.rollCooldown === 0 && this.rollActive === 0) {
+                    this.performRoll();
+                }
+
+                if (keys[this.controls.grenade]) {
+                    this.throwTacticalGrenade();
+                }
+            }
+
+            performRoll() {
+                let dx = 0;
+                let dy = 0;
+                if (keys[this.controls.up]) dy -= 1;
+                if (keys[this.controls.down]) dy += 1;
+                if (keys[this.controls.left]) dx -= 1;
+                if (keys[this.controls.right]) dx += 1;
+
+                if (dx === 0 && dy === 0) {
+                    dx = Math.cos(this.angle);
+                    dy = Math.sin(this.angle);
+                } else {
+                    const len = Math.sqrt(dx * dx + dy * dy);
+                    dx /= len;
+                    dy /= len;
+                }
+
+                this.rollActive = 12; // Frames
+                this.rollCooldown = 120; // Ticks
+                this.rollDx = dx * this.rollSpeed;
+                this.rollDy = dy * this.rollSpeed;
+
+                // Short sound effect representing low gear rush
+                AudioEngine.playArmorPing();
+            }
+
+            startReload() {
+                this.reloadTimer = this.weapon.reloadDuration;
+                AudioEngine.playReload();
+                updateWeaponHUD();
+            }
+
+            shoot() {
+                if (this.ammo <= 0) {
+                    AudioEngine.playEmptyClick();
+                    this.shootCooldown = 20; // minor cooldown delay on dry clicks
+                    return;
+                }
+
+                this.ammo--;
+                this.shootCooldown = this.weapon.cooldown;
+
+                // Calculate cumulative recoil spread
+                const isMoving = Math.hypot(this.vx, this.vy) > 0.5;
+                const movementPenalty = isMoving ? this.weapon.spreadMovementPenalty : 0;
+                const activeSpread = this.weapon.spreadBase + this.recoil + movementPenalty;
+
+                // Bullet spawn and shell eject
+                if (this.classType === 'breacher') {
+                    AudioEngine.playShoot('shotgun');
+                    // Breacher firing 8 separate projectile pellets in a realistic spread cone
+                    for (let i = 0; i < 8; i++) {
+                        const spreadAngle = this.angle + (Math.random() - 0.5) * activeSpread;
+                        bullets.push(new Bullet(this.id, this.x, this.y, spreadAngle, this.weapon, true));
+                    }
+                } else {
+                    AudioEngine.playShoot(this.classType);
+                    const spreadAngle = this.angle + (Math.random() - 0.5) * activeSpread;
+                    bullets.push(new Bullet(this.id, this.x, this.y, spreadAngle, this.weapon, false));
+                }
+
+                // Increment recoil accumulation per trigger press
+                this.recoil = Math.min(0.25, this.recoil + this.weapon.recoilIncrease);
+
+                // Spent bullet shell physical casing ejection
+                const ejectAngle = this.angle + Math.PI + (Math.random() - 0.5) * 0.5;
+                groundDetails.push(new SpentCasing(this.x, this.y, ejectAngle, this.weapon.casingColor));
+
+                // Screen shake reaction proportionate to weapon caliber
+                screenShake = Math.max(screenShake, this.weapon.damage * 0.15);
+
+                updateWeaponHUD();
+            }
+
+            throwTacticalGrenade() {
+                if (this.grenadesCount <= 0) return;
+                
+                // Simple throw safety cooldown
+                if (this.shootCooldown > 0) return;
+                this.shootCooldown = 25; 
+
+                this.grenadesCount--;
+                matchStats.grenadesThrown++;
+                AudioEngine.playThrow();
+
+                grenades.push(new Grenade(this.id, this.x, this.y, this.angle));
+                updateWeaponHUD();
+
+                // Clear key to prevent accidental instant multis-spawn throws
+                keys[this.controls.grenade] = false;
+            }
+
+            takeDamage(dmg) {
+                if (this.rollActive > 0) return; // Roll invulnerability bypass
+
+                let netDmg = dmg;
+                if (this.armor > 0) {
+                    // Body armor blocks 50% damage until depleted
+                    AudioEngine.playArmorPing();
+                    const armorAbsorption = dmg * 0.5;
+                    if (this.armor >= armorAbsorption) {
+                        this.armor -= armorAbsorption;
+                        netDmg = dmg - armorAbsorption;
+                    } else {
+                        netDmg = dmg - this.armor;
+                        this.armor = 0;
+                    }
+                } else {
+                    AudioEngine.playHurt();
+                }
+
+                this.hp -= netDmg;
+                screenShake = Math.max(screenShake, netDmg * 0.35);
+
+                // Add permanent blood stain on direct hits
+                if (Math.random() < 0.6) {
+                    groundDetails.push(new GroundBlood(this.x + (Math.random()-0.5)*15, this.y + (Math.random()-0.5)*15));
+                }
+
+                // Spray fresh bright red blood cells
+                for (let i = 0; i < 12; i++) {
+                    const sp = Math.random() * 5 + 2;
+                    const an = Math.random() * Math.PI * 2;
+                    particles.push(new Particle(this.x, this.y, '#9e0000', Math.random()*4+1.5, Math.cos(an)*sp, Math.sin(an)*sp, 0.92));
+                }
+
+                // Increment scoreboard stats
+                if (this.id === 1) matchStats.p2Damage += netDmg;
+                if (this.id === 2) matchStats.p1Damage += netDmg;
+
+                if (this.hp <= 0) {
+                    this.hp = 0;
+                    handlePlayerDeath(this.id);
+                }
+                updateHpBars();
+            }
+
+            draw() {
+                ctx.save();
+
+                // 1. Draw Tactical Flashlight cone
+                const flashlightCone = 0.5; // Spread angle
+                const flashlightDistance = 140;
+                const flashGrad = ctx.createRadialGradient(this.x, this.y, 5, this.x + Math.cos(this.angle)*flashlightDistance, this.y + Math.sin(this.angle)*flashlightDistance, 70);
+                flashGrad.addColorStop(0, 'rgba(255, 255, 255, 0.12)');
+                flashGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.04)');
+                flashGrad.addColorStop(1, 'transparent');
+                
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y);
+                ctx.arc(this.x, this.y, flashlightDistance, this.angle - flashlightCone/2, this.angle + flashlightCone/2);
+                ctx.closePath();
+                ctx.fillStyle = flashGrad;
+                ctx.fill();
+
+                // 2. Body roll trace shadow effect
+                if (this.rollActive > 0) {
+                    ctx.globalAlpha = 0.4;
+                    ctx.beginPath();
+                    ctx.arc(this.x - this.rollDx, this.y - this.rollDy, this.radius, 0, Math.PI*2);
+                    ctx.strokeStyle = this.color;
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+                }
+
+                // 3. Draw Player Body Circle
+                ctx.globalAlpha = 1.0;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = 3;
+                ctx.stroke();
+
+                // Fill solid helmet center
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius - 3, 0, Math.PI*2);
+                ctx.fillStyle = "#161922";
+                ctx.fill();
+
+                // Directional Aiming gun barrel line
+                ctx.beginPath();
+                ctx.lineWidth = 4;
+                ctx.lineCap = "round";
+                ctx.strokeStyle = "#4b5563";
+                ctx.moveTo(this.x, this.y);
+                ctx.lineTo(this.x + Math.cos(this.angle) * (this.radius + 8), this.y + Math.sin(this.angle) * (this.radius + 8));
+                ctx.stroke();
+
+                // 4. Draw Reload status circle wheel
+                if (this.reloadTimer > 0) {
+                    const progress = 1 - (this.reloadTimer / this.weapon.reloadDuration);
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius + 6, -Math.PI/2, (-Math.PI/2) + (Math.PI * 2 * progress));
+                    ctx.strokeStyle = '#10b981';
+                    ctx.lineWidth = 2.5;
+                    ctx.stroke();
+                }
+
+                // Dynamic armor glowing ring
+                if (this.armor > 0) {
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius + 3, 0, Math.PI*2);
+                    ctx.strokeStyle = this.id === 1 ? 'rgba(56, 189, 248, 0.4)' : 'rgba(251, 146, 60, 0.4)';
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                }
+
+                ctx.restore();
+            }
+        }
+
+        class Obstacle {
+            constructor(x, y, w, h, isConcrete = true) {
+                this.x = x;
+                this.y = y;
+                this.w = w;
+                this.h = h;
+                this.isConcrete = isConcrete; // if false, destructible timber box
+                this.hp = isConcrete ? Infinity : 40;
+                this.maxHp = 40;
+            }
+
+            takeDamage(dmg, hitX, hitY) {
+                if (this.isConcrete) {
+                    // Concrete dust impact particles
+                    for (let i = 0; i < 5; i++) {
+                        particles.push(new Particle(hitX, hitY, '#787d8a', Math.random()*2+1, (Math.random()-0.5)*4, (Math.random()-0.5)*4, 0.9));
+                    }
+                    return;
+                }
+                
+                this.hp -= dmg;
+                // Timber wood chip particles
+                for (let i = 0; i < 6; i++) {
+                    particles.push(new Particle(hitX, hitY, '#a16207', Math.random()*3+1, (Math.random()-0.5)*5, (Math.random()-0.5)*5, 0.9));
+                }
+
+                if (this.hp <= 0) {
+                    this.hp = 0;
+                    // Destroyed explosion
+                    AudioEngine.playHurt();
+                    for (let i = 0; i < 15; i++) {
+                        const an = Math.random() * Math.PI*2;
+                        const sp = Math.random() * 4 + 1;
+                        particles.push(new Particle(this.x + this.w/2, this.y + this.h/2, '#a16207', Math.random()*5+2, Math.cos(an)*sp, Math.sin(an)*sp, 0.94));
+                    }
+                }
+            }
+
+            draw() {
+                ctx.save();
+                if (this.isConcrete) {
+                    // Gray concrete bunker styling
+                    ctx.fillStyle = "#1e222d";
+                    ctx.strokeStyle = "#475569";
+                    ctx.lineWidth = 2.5;
+                    ctx.fillRect(this.x, this.y, this.w, this.h);
+                    ctx.strokeRect(this.x, this.y, this.w, this.h);
+
+                    // Cross hatching rivet details
+                    ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
+                    ctx.fillRect(this.x + 3, this.y + 3, this.w - 6, this.h - 6);
+                } else {
+                    // Timber crate styling
+                    ctx.fillStyle = "#451a03";
+                    ctx.strokeStyle = "#854d0e";
+                    ctx.lineWidth = 2;
+                    ctx.fillRect(this.x, this.y, this.w, this.h);
+                    ctx.strokeRect(this.x, this.y, this.w, this.h);
+                    
+                    // Box diagonal brace
+                    ctx.beginPath();
+                    ctx.strokeStyle = "#854d0e";
+                    ctx.moveTo(this.x, this.y);
+                    ctx.lineTo(this.x + this.w, this.y + this.h);
+                    ctx.moveTo(this.x + this.w, this.y);
+                    ctx.lineTo(this.x, this.y + this.h);
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
+        }
+
+        class Bullet {
+            constructor(playerId, x, y, angle, spec, isPellet = false) {
+                this.playerId = playerId;
+                this.angle = angle;
+                
+                // Spawn bullet offset from muzzle end
+                this.x = x + Math.cos(angle) * 25;
+                this.y = y + Math.sin(angle) * 25;
+                
+                this.damage = spec.damage;
+                this.speed = spec.bulletSpeed + (Math.random() - 0.5) * 1.5; // slight speed variation
+                this.radius = isPellet ? 2 : 3;
+                this.vx = Math.cos(angle) * this.speed;
+                this.vy = Math.sin(angle) * this.speed;
+                this.color = isPellet ? "#fbbf24" : "#f59e0b";
+                this.life = 120;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life--;
+            }
+
+            draw() {
+                ctx.save();
+                // Capsule tail vector drawing
+                ctx.beginPath();
+                ctx.lineWidth = this.radius;
+                ctx.lineCap = "round";
+                ctx.strokeStyle = this.color;
+                ctx.moveTo(this.x - Math.cos(this.angle) * 12, this.y - Math.sin(this.angle) * 12);
+                ctx.lineTo(this.x, this.y);
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        class Grenade {
+            constructor(playerId, x, y, angle) {
+                this.playerId = playerId;
+                this.x = x + Math.cos(angle) * 20;
+                this.y = y + Math.sin(angle) * 20;
+                this.vx = Math.cos(angle) * 6;
+                this.vy = Math.sin(angle) * 6;
+                this.friction = 0.95;
+                this.fuse = 110; // 1.8 seconds fuse
+                this.radius = 5.5;
+            }
+
+            update() {
+                this.vx *= this.friction;
+                this.vy *= this.friction;
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                this.fuse--;
+
+                // Bounce off border edges
+                if (this.x < this.radius || this.x > canvas.width - this.radius) {
+                    this.vx *= -0.7;
+                    this.x = Math.max(this.radius, Math.min(canvas.width - this.radius, this.x));
+                }
+                if (this.y < this.radius || this.y > canvas.height - this.radius) {
+                    this.vy *= -0.7;
+                    this.y = Math.max(this.radius, Math.min(canvas.height - this.radius, this.y));
+                }
+            }
+
+            draw() {
+                ctx.save();
+                
+                // Pulsating indicator
+                const flash = (this.fuse % 10 < 4) ? '#ef4444' : '#1e293b';
+                
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+                ctx.fillStyle = flash;
+                ctx.fill();
+                ctx.strokeStyle = '#475569';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+
+                ctx.restore();
+            }
+        }
+
+        class Particle {
+            constructor(x, y, color, radius, vx, vy, friction = 0.95) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.radius = radius;
+                this.vx = vx;
+                this.vy = vy;
+                this.alpha = 1.0;
+                this.decay = Math.random() * 0.03 + 0.015;
+                this.friction = friction;
+            }
+
+            update() {
+                this.vx *= this.friction;
+                this.vy *= this.friction;
+                this.x += this.vx;
+                this.y += this.vy;
+                this.alpha -= this.decay;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function spawnPlayers() {
+            const p1Class = document.getElementById('p1-class-select').value;
+            const p2Class = document.getElementById('p2-class-select').value;
+
+            players = [
+                new Player(1, 110, canvas.height / 2, "#3b82f6", p1Class, P1_CONTROLS),
+                new Player(2, canvas.width - 110, canvas.height / 2, "#ef4444", p2Class, P2_CONTROLS)
+            ];
+
+            updateHpBars();
+            updateWeaponHUD();
+        }
+
+        function generateObstacles() {
+            obstacles = [];
+            const w = canvas.width;
+            const h = canvas.height;
+
+            if (mapStyle === 'minimal') {
+                // Symmetrical light center blocks
+                obstacles.push(new Obstacle(w/2 - 15, h/2 - 50, 30, 100, true));
+                obstacles.push(new Obstacle(w*0.25 - 20, h/2 - 40, 40, 80, false));
+                obstacles.push(new Obstacle(w*0.75 - 20, h/2 - 40, 40, 80, false));
+            } else if (mapStyle === 'cqb') {
+                // Dense heavy close tactical maze blocks
+                // Center cluster
+                obstacles.push(new Obstacle(w/2 - 50, h/2 - 50, 100, 30, true));
+                obstacles.push(new Obstacle(w/2 - 15, h/2 - 120, 30, 70, false));
+                obstacles.push(new Obstacle(w/2 - 15, h/2 + 50, 30, 70, false));
+
+                // Left flanks
+                obstacles.push(new Obstacle(w*0.22 - 15, h*0.25 - 40, 30, 120, true));
+                obstacles.push(new Obstacle(w*0.22 - 15, h*0.75 - 80, 30, 120, true));
+                obstacles.push(new Obstacle(w*0.35 - 20, h/2 - 40, 40, 80, false));
+
+                // Right mirrors
+                obstacles.push(new Obstacle(w*0.78 - 15, h*0.25 - 40, 30, 120, true));
+                obstacles.push(new Obstacle(w*0.78 - 15, h*0.75 - 80, 30, 120, true));
+                obstacles.push(new Obstacle(w*0.65 - 20, h/2 - 40, 40, 80, false));
+            } else {
+                // Balanced standard tactical array
+                obstacles.push(new Obstacle(w/2 - 20, h/2 - 80, 40, 160, true));
+                
+                // Left balanced barriers
+                obstacles.push(new Obstacle(w*0.25 - 15, h*0.22, 30, 90, true));
+                obstacles.push(new Obstacle(w*0.25 - 15, h*0.78 - 90, 30, 90, true));
+                obstacles.push(new Obstacle(w*0.18 - 20, h/2 - 20, 40, 40, false));
+
+                // Right balanced mirrors
+                obstacles.push(new Obstacle(w*0.75 - 15, h*0.22, 30, 90, true));
+                obstacles.push(new Obstacle(w*0.75 - 15, h*0.78 - 90, 30, 90, true));
+                obstacles.push(new Obstacle(w*0.82 - 20, h/2 - 20, 40, 40, false));
+            }
+        }
+
+        // Action controls monitoring
+        window.addEventListener('keydown', e => {
+            keys[e.code] = true;
+            if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+                e.preventDefault();
+            }
+            if (e.code === 'Escape' && gameActive) {
+                togglePause();
+            }
+        });
+
+        window.addEventListener('keyup', e => {
+            keys[e.code] = false;
+        });
+
+        function resizeCanvas() {
+            const rect = canvas.parentNode.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+            if (gameActive) {
+                generateObstacles();
+            }
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        function checkCollisions() {
+            // 1. Bullets vs Obstacles & Player bodies
+            for (let bIdx = bullets.length - 1; bIdx >= 0; bIdx--) {
+                const b = bullets[bIdx];
+                let bulletRemoved = false;
+
+                // Against obstacles
+                for (let obs of obstacles) {
+                    const cx = Math.max(obs.x, Math.min(b.x, obs.x + obs.w));
+                    const cy = Math.max(obs.y, Math.min(b.y, obs.y + obs.h));
+                    const dSq = (b.x - cx)**2 + (b.y - cy)**2;
+
+                    if (dSq < (b.radius * b.radius)) {
+                        obs.takeDamage(b.damage, cx, cy);
+                        bulletRemoved = true;
+                        break;
+                    }
+                }
+
+                if (bulletRemoved) {
+                    bullets.splice(bIdx, 1);
+                    continue;
+                }
+
+                // Against players
+                for (let p of players) {
+                    if (b.playerId === p.id) continue;
+
+                    const d = Math.hypot(p.x - b.x, p.y - b.y);
+                    if (d < p.radius + b.radius) {
+                        p.takeDamage(b.damage);
+                        bulletRemoved = true;
+                        break;
+                    }
+                }
+
+                if (bulletRemoved) {
+                    bullets.splice(bIdx, 1);
+                    continue;
+                }
+
+                // Edge limit out of boundary checking
+                if (b.x < 0 || b.x > canvas.width || b.y < 0 || b.y > canvas.height) {
+                    bullets.splice(bIdx, 1);
+                }
+            }
+
+            // 2. Grenade Fuse countdown detonation
+            for (let gIdx = grenades.length - 1; gIdx >= 0; gIdx--) {
+                const g = grenades[gIdx];
+                g.update();
+
+                if (g.fuse <= 0) {
+                    detonateGrenade(g);
+                    grenades.splice(gIdx, 1);
+                }
+            }
+
+            // 3. Player vs Obstacle Collision Block
+            for (let p of players) {
+                for (let obs of obstacles) {
+                    const cx = Math.max(obs.x, Math.min(p.x, obs.x + obs.w));
+                    const cy = Math.max(obs.y, Math.min(p.y, obs.y + obs.h));
+                    const dx = p.x - cx;
+                    const dy = p.y - cy;
+                    const dist = Math.hypot(dx, dy);
+
+                    if (dist < p.radius) {
+                        const push = p.radius - dist;
+                        if (dist === 0) {
+                            p.x += p.radius;
+                        } else {
+                            p.x += (dx / dist) * push;
+                            p.y += (dy / dist) * push;
+                        }
+                        p.vx = 0;
+                        p.vy = 0;
+                    }
+                }
+            }
+
+            // 4. Player vs Player overlap collision blocking
+            if (players.length >= 2) {
+                const p1 = players[0];
+                const p2 = players[1];
+                const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                const minDist = p1.radius + p2.radius;
+                
+                if (dist < minDist) {
+                    const overlap = minDist - dist;
+                    const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+                    p1.x -= Math.cos(angle) * overlap * 0.5;
+                    p1.y -= Math.sin(angle) * overlap * 0.5;
+                    p2.x += Math.cos(angle) * overlap * 0.5;
+                    p2.y += Math.sin(angle) * overlap * 0.5;
+                }
+            }
+
+            // Filter timber obstacles away
+            obstacles = obstacles.filter(obs => obs.hp > 0);
+        }
+
+        function detonateGrenade(g) {
+            AudioEngine.playExplosion();
+            screenShake = 18;
+
+            // Massive red orange explosive burst cloud
+            for (let i = 0; i < 30; i++) {
+                const an = Math.random() * Math.PI * 2;
+                const sp = Math.random() * 8 + 3;
+                particles.push(new Particle(g.x, g.y, "#ef4444", Math.random()*6+2, Math.cos(an)*sp, Math.sin(an)*sp, 0.94));
+            }
+            for (let i = 0; i < 20; i++) {
+                const an = Math.random() * Math.PI * 2;
+                const sp = Math.random() * 5 + 1;
+                particles.push(new Particle(g.x, g.y, "#f59e0b", Math.random()*4+1, Math.cos(an)*sp, Math.sin(an)*sp, 0.94));
+            }
+
+            const radial = 110;
+            const maxDmg = 85;
+
+            // Splash damage players
+            for (let p of players) {
+                const d = Math.hypot(p.x - g.x, p.y - g.y);
+                if (d < radial + p.radius) {
+                    const falloff = 1 - (d / (radial + p.radius));
+                    const exactDmg = Math.round(maxDmg * falloff);
+                    if (exactDmg > 5) p.takeDamage(exactDmg);
+                }
+            }
+
+            // Splash damage timber crates
+            for (let obs of obstacles) {
+                if (obs.isConcrete) continue;
+                const cx = Math.max(obs.x, Math.min(g.x, obs.x + obs.w));
+                const cy = Math.max(obs.y, Math.min(g.y, obs.y + obs.h));
+                const d = Math.hypot(g.x - cx, g.y - cy);
+
+                if (d < radial) {
+                    const falloff = 1 - (d / radial);
+                    const exactDmg = Math.round(maxDmg * falloff);
+                    if (exactDmg > 5) obs.takeDamage(exactDmg, cx, cy);
+                }
+            }
+        }
+
+        function updateHpBars() {
+            if (players.length < 2) return;
+            const p1 = players[0];
+            const p2 = players[1];
+
+            // P1 HP & Armor
+            p1HpBar.style.width = `${Math.max(0, p1.hp)}%`;
+            p1HpText.innerText = Math.round(p1.hp);
+            p1ArmorBar.style.width = `${(p1.armor / p1.maxArmor) * 100}%`;
+            p1ArmorText.innerText = Math.round(p1.armor);
+
+            // P2 HP & Armor
+            p2HpBar.style.width = `${Math.max(0, p2.hp)}%`;
+            p2HpText.innerText = Math.round(p2.hp);
+            p2ArmorBar.style.width = `${(p2.armor / p2.maxArmor) * 100}%`;
+            p2ArmorText.innerText = Math.round(p2.armor);
+        }
+
+        function updateWeaponHUD() {
+            if (players.length < 2) return;
+            const p1 = players[0];
+            const p2 = players[1];
+
+            // P1 HUD sync
+            p1WeaponName.innerText = p1.weapon.name + (p1.reloadTimer > 0 ? " [裝彈中...]" : "");
+            p1AmmoText.innerText = `${p1.ammo} / ${p1.grenadesCount}`;
+
+            // P2 HUD sync
+            p2WeaponName.innerText = p2.weapon.name + (p2.reloadTimer > 0 ? " [裝彈中...]" : "");
+            p2AmmoText.innerText = `${p2.ammo} / ${p2.grenadesCount}`;
+        }
+
+        function handlePlayerDeath(deadId) {
+            const winId = deadId === 1 ? 2 : 1;
+            if (winId === 1) score.p1++; else score.p2++;
+
+            const deadPlayer = players[deadId - 1];
+            
+            // Big fleshy burst splash
+            for (let i = 0; i < 40; i++) {
+                const an = Math.random() * Math.PI * 2;
+                const sp = Math.random() * 8 + 2;
+                particles.push(new Particle(deadPlayer.x, deadPlayer.y, '#700202', Math.random()*6+2, Math.cos(an)*sp, Math.sin(an)*sp, 0.94));
+            }
+
+            p1WinsEl.innerText = score.p1;
+            p2WinsEl.innerText = score.p2;
+
+            if (score.p1 >= winLimit || score.p2 >= winLimit) {
+                endMatch(score.p1 >= winLimit ? 1 : 2);
+            } else {
+                currentRound++;
+                roundIndicatorEl.innerText = `第 ${currentRound} 回合 (搶 ${winLimit} 勝)`;
+                
+                gameActive = false;
+                setTimeout(() => {
+                    bullets = [];
+                    grenades = [];
+                    generateObstacles();
+                    spawnPlayers();
+                    gameActive = true;
+                }, 1600);
+            }
+        }
+
+        function endMatch(winId) {
+            gameActive = false;
+            const textEl = document.getElementById('winner-text');
+            if (winId === 1) {
+                textEl.innerText = "藍軍 (BLUE TEAM) 成功肅清對手，獲得最終勝利！";
+                textEl.className = "text-xl font-bold mb-6 uppercase tracking-wider text-blue-400";
+            } else {
+                textEl.innerText = "紅軍 (RED TEAM) 成功突圍對手，獲得最終勝利！";
+                textEl.className = "text-xl font-bold mb-6 uppercase tracking-wider text-red-500";
+            }
+
+            document.getElementById('stat-total-rounds').innerText = currentRound;
+            document.getElementById('stat-p1-dmg').innerText = Math.round(matchStats.p1Damage);
+            document.getElementById('stat-p2-dmg').innerText = Math.round(matchStats.p2Damage);
+            document.getElementById('stat-grenades-thrown').innerText = matchStats.grenadesThrown;
+
+            setTimeout(() => {
+                gameOverScreen.classList.remove('hidden');
+                gameOverScreen.classList.add('flex');
+            }, 1000);
+        }
+
+        function update() {
+            if (!gameActive || gamePaused) return;
+
+            if (screenShake > 0) screenShake *= 0.9;
+
+            for (let p of players) p.update();
+
+            // Bullets loop
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                bullets[i].update();
+                if (bullets[i].life <= 0) bullets.splice(i, 1);
+            }
+
+            // Spent shell casing loop
+            for (let c of groundDetails) {
+                if (c instanceof SpentCasing) c.update();
+            }
+
+            // Particle loop
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].update();
+                if (particles[i].alpha <= 0) particles.splice(i, 1);
+            }
+
+            checkCollisions();
+        }
+
+        function draw() {
+            ctx.save();
+            if (screenShake > 0.4) {
+                ctx.translate((Math.random()-0.5)*screenShake, (Math.random()-0.5)*screenShake);
+            }
+
+            // Steel military dark floor background clear
+            ctx.fillStyle = "#11141c";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Concrete grid pattern floor lines
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.02)";
+            ctx.lineWidth = 1;
+            const step = 40;
+            for (let x = 0; x < canvas.width; x += step) {
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+            }
+            for (let y = 0; y < canvas.height; y += step) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+            }
+
+            // Draw permanent ground stains (blood drops & brass bullet casings)
+            for (let detail of groundDetails) {
+                detail.draw();
+            }
+
+            // Obstacles
+            for (let obs of obstacles) obs.draw();
+
+            // Grenades
+            for (let g of grenades) g.draw();
+
+            // Bullets
+            for (let b of bullets) b.draw();
+
+            // Players
+            for (let p of players) p.draw();
+
+            // Particles
+            for (let p of particles) p.draw();
+
+            ctx.restore();
+        }
+
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        function resetGame() {
+            score = { p1: 0, p2: 0 };
+            currentRound = 1;
+            matchStats = {
+                totalRounds: 1,
+                p1Damage: 0,
+                p2Damage: 0,
+                grenadesThrown: 0
+            };
+
+            p1WinsEl.innerText = "0";
+            p2WinsEl.innerText = "0";
+            roundIndicatorEl.innerText = `ROUND 1 (First to 3)`;
+
+            bullets = [];
+            particles = [];
+            groundDetails = [];
+            grenades = [];
+
+            generateObstacles();
+            spawnPlayers();
+        }
+
+        function togglePause() {
+            if (!gameActive) return;
+            gamePaused = !gamePaused;
+            if (gamePaused) {
+                pauseScreen.classList.remove('hidden');
+                pauseScreen.classList.add('flex');
+            } else {
+                pauseScreen.classList.add('hidden');
+                pauseScreen.classList.remove('flex');
+            }
+        }
+
+        startBtn.addEventListener('click', () => {
+            AudioEngine.init();
+            mapStyle = document.getElementById('map-style-select').value;
+            startMenu.classList.add('hidden');
+            resetGame();
+            gameActive = true;
+        });
+
+        rematchBtn.addEventListener('click', () => {
+            gameOverScreen.classList.add('hidden');
+            gameOverScreen.classList.remove('flex');
+            resetGame();
+            gameActive = true;
+        });
+
+        backToMenuBtn.addEventListener('click', () => {
+            gameOverScreen.classList.add('hidden');
+            gameOverScreen.classList.remove('flex');
+            startMenu.classList.remove('hidden');
+            gameActive = false;
+        });
+
+        resumeBtn.addEventListener('click', () => {
+            togglePause();
+        });
+
+        pauseExitBtn.addEventListener('click', () => {
+            pauseScreen.classList.add('hidden');
+            pauseScreen.classList.remove('flex');
+            startMenu.classList.remove('hidden');
+            gamePaused = false;
+            gameActive = false;
+        });
+
+        soundToggle.addEventListener('click', () => {
+            if (!AudioEngine.ctx) {
+                AudioEngine.init();
+            }
+            AudioEngine.toggleMute();
+        });
+
+        window.onload = () => {
+            resizeCanvas();
+            requestAnimationFrame(loop);
+        };
+    </script>
+</body>
+</html>
